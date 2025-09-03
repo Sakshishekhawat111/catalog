@@ -1,0 +1,114 @@
+import com.google.gson.*;
+import java.io.*;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.MathContext;
+import java.util.*;
+
+class Point {
+    int x;
+    BigDecimal y;
+
+    Point(int x, BigDecimal y) {
+        this.x = x;
+        this.y = y;
+    }
+}
+
+public class SecretSharingBig {
+
+    // Convert number from given base to decimal using BigInteger
+    public static BigDecimal convertFromBase(String value, int base) {
+        BigInteger result = BigInteger.ZERO;
+        BigInteger b = BigInteger.valueOf(base);
+        BigInteger power = BigInteger.ONE;
+
+        for (int i = value.length() - 1; i >= 0; i--) {
+            char c = value.charAt(i);
+            int digitValue;
+
+            if (c >= '0' && c <= '9') {
+                digitValue = c - '0';
+            } else {
+                digitValue = Character.toLowerCase(c) - 'a' + 10;
+            }
+
+            if (digitValue >= base) {
+                throw new IllegalArgumentException(
+                    "Invalid digit '" + c + "' for base " + base);
+            }
+
+            BigInteger add = power.multiply(BigInteger.valueOf(digitValue));
+            result = result.add(add);
+            power = power.multiply(b);
+        }
+
+        return new BigDecimal(result);
+    }
+
+    // Lagrange interpolation at x=0 using BigDecimal
+    public static BigDecimal lagrangeInterpolation(List<Point> points, MathContext mc) {
+        BigDecimal result = BigDecimal.ZERO;
+
+        for (int i = 0; i < points.size(); i++) {
+            BigDecimal xi = BigDecimal.valueOf(points.get(i).x);
+            BigDecimal yi = points.get(i).y;
+
+            BigDecimal li = yi;
+
+            for (int j = 0; j < points.size(); j++) {
+                if (i != j) {
+                    BigDecimal xj = BigDecimal.valueOf(points.get(j).x);
+                    li = li.multiply(xj.negate(mc).divide(xi.subtract(xj, mc), mc), mc);
+                }
+            }
+
+            result = result.add(li, mc);
+        }
+
+        return result;
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length < 1) {
+            System.out.println("Usage: java -cp .;gson-2.10.1.jar SecretSharingBig input.json");
+            return;
+        }
+
+        // Read JSON
+        Reader reader = new FileReader(args[0]);
+        JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
+        reader.close();
+
+        JsonObject keys = json.getAsJsonObject("keys");
+        int n = keys.get("n").getAsInt();
+        int k = keys.get("k").getAsInt();
+
+        System.out.println("Secret Sharing with Big Numbers");
+        System.out.println("Total points (n): " + n + ", Threshold (k): " + k);
+
+        // Parse points
+        List<Point> points = new ArrayList<>();
+        for (String key : json.keySet()) {
+            if (key.equals("keys")) continue;
+            JsonObject obj = json.getAsJsonObject(key);
+            int base = obj.get("base").getAsInt();
+            String value = obj.get("value").getAsString();
+            points.add(new Point(Integer.parseInt(key), convertFromBase(value, base)));
+        }
+
+        // Show points
+        System.out.println("\nConverted Points:");
+        for (Point p : points) {
+            System.out.println("(" + p.x + ", " + p.y + ")");
+        }
+
+        // Use first k points for interpolation
+        MathContext mc = new MathContext(50); // high precision
+        List<Point> selected = points.subList(0, k);
+        BigDecimal secret = lagrangeInterpolation(selected, mc);
+
+        System.out.println("\nSecret (x=0): " + secret.toPlainString());
+        System.out.println("Secret (integer): " + secret.setScale(0, BigDecimal.ROUND_HALF_UP).toPlainString());
+    }
+}
